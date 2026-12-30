@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>EnvLens · Environment audit</title>
+<style>
+:root{color-scheme:light;--bg:#eff4fb;--ink:#132942;--muted:#486078;--glass:#ffffff91;--edge:#ffffffca;--accent:#125bca;--a:#a4f2dd99;--b:#b4b7ff88;--line:#768fac38}
+[data-theme=dark]{color-scheme:dark;--bg:#101929;--ink:#eef5ff;--muted:#b2c5db;--glass:#19283caa;--edge:#ffffff24;--accent:#95c4ff;--a:#0a605e80;--b:#43398288}
+*{box-sizing:border-box}
+body{margin:auto;width:min(1130px,92%);min-height:100vh;background:radial-gradient(ellipse at 6% 15%,var(--a),transparent 57%),radial-gradient(ellipse at 95% 60%,var(--b),transparent 60%),var(--bg);background-attachment:fixed;color:var(--ink);font:15px/1.55 system-ui,sans-serif;padding:30px 0}
+header,nav,.bar,.actions,.privacy{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+strong{display:flex;align-items:center;gap:10px;font-size:23px;letter-spacing:-1px}
+svg{width:1.3em;height:1.3em;flex:none}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select,nav,.glass{background:var(--glass);border:1px solid var(--edge);border-radius:15px;backdrop-filter:blur(22px);box-shadow:0 10px 35px #253f7510,inset 0 1px var(--edge)}
+button,select{cursor:pointer;font-size:14px;font-weight:600;padding:10px 17px}
+option{background:var(--bg)}
+button:hover{border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+nav{padding:5px;gap:2px}
+nav button,.plain{box-shadow:none;background:transparent;border-color:transparent;backdrop-filter:none}
+nav button{border-radius:11px;padding:8px 17px}
+[aria-current],.primary{background:#175dc8;color:white;box-shadow:0 4px 12px #175dc82b}
+h1{font-size:clamp(32px,5vw,54px);letter-spacing:-.055em;line-height:1.1;margin:0 0 12px}
+h2{font-size:19px}
+p,small,.privacy{color:var(--muted);margin:0}
+.intro{margin:65px 0 28px;align-items:end}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}
+.glass{padding:20px;border-radius:24px;margin-bottom:16px;overflow:auto}
+.grid article{margin:0}
+input{background:none;border:none;border-bottom:1px solid var(--line);font-weight:650;width:55%;padding:6px 0}
+.chip{display:inline-block;border-radius:20px;padding:4px 11px;color:var(--accent);background:#508def20;font-size:13px;font-weight:600}
+.missing,.error{background:#ffe1e5;color:#97223a}
+.placeholder,.empty,.warn{background:#fff0cd;color:#805006}
+.present{background:#cef5e7;color:#10664d}
+.editor{position:relative;margin:16px 0 10px}
+textarea,pre{width:100%;border-radius:15px;display:block;background:var(--glass);border:1px solid var(--line);padding:18px;font:14px/1.8 ui-monospace,monospace;margin:0;overflow:auto}
+textarea{height:246px;resize:vertical;color:transparent;caret-color:var(--ink);-webkit-text-security:disc}
+textarea::selection{color:transparent;background:#408af534}
+.editor pre{position:absolute;inset:0;height:100%;pointer-events:none;background:none;border-color:transparent;color:var(--muted);overflow:hidden}
+.bottom{margin:24px 0}
+.primary{padding:13px 28px;border-radius:15px}
+.privacy{margin:32px 0;font-size:14px;justify-content:center}
+table{border-collapse:collapse;width:100%;text-align:left}
+td,th,.issue{padding:14px;border-bottom:1px solid var(--line)}
+code{display:block;color:var(--muted);margin-top:5px}
+.issue{overflow-wrap:anywhere}
+.actions{margin:14px 0}
+#notice{color:var(--accent)}
+@media(max-width:760px){nav{order:3;width:100%;flex-wrap:nowrap}nav button{flex:1;padding:8px 2px}.intro{margin:34px 0 20px}.glass{padding:14px}.privacy{justify-content:start}}
+</style>
+<header>
+<strong><svg viewBox="0 0 32 32" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path stroke="#276bea" d="m21 21 8 8"/><circle cx="14" cy="14" r="11" stroke="#276bea"/><path d="M9 12h10m-10 5h6" stroke="#17b69a"/></svg>EnvLens</strong>
+<nav aria-label="Views"><button>Audit</button><button>Matrix</button><button>Issues</button><button>Export</button></nav>
+<label>Theme <select id="theme"><option>Auto</option><option>Light</option><option>Dark</option></select></label>
+</header>
+<main id="view"></main>
+<p id="notice" role="status"></p>
+<div class="privacy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Values never leave this tab. Only fingerprints are shown. Only your theme is saved.</div>
+<script>
+function parse(text, comments) {
+  const entries = [], errors = [], seen = new Set(), duplicates = new Set()
+  text.split(/\r\n?|\n/).forEach((raw, index) => {
+    const line = index + 1
+    const input = raw.trimStart()
+    if (!input) return
+    if (input.startsWith('#')) {
+      comments?.push({ line, text: input })
+      return
+    }
+    const assignment = /^(?:export\s+)?([A-Za-z_]\w*)\s*=(.*)$/.exec(input)
+    if (!assignment) {
+      errors.push({ line, message: 'Invalid key or assignment' })
+      return
+    }
+    const [, key, rhs] = assignment
+    const trimmed = rhs.trimStart()
+    let value, comment
+    if (/^["']/.test(trimmed)) {
+      const quoted = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*(#.*)?$/.exec(trimmed)
+      if (!quoted) {
+        errors.push({ line, message: 'Invalid quoted value' })
+        return
+      }
+      value = quoted[2] ?? quoted[1].replace(/\\([nrt"\\])/g,
+        (_, char) => ({ n: '\n', r: '\r', t: '\t' })[char] ?? char)
+      comment = quoted[3]
+    } else {
+      const hash = rhs.indexOf('#')
+      value = (hash < 0 ? rhs : rhs.slice(0, hash)).trim()
+      if (hash >= 0) comment = rhs.slice(hash)
+    }
+    if (comment) comments?.push({ line, text: comment })
+    if (seen.has(key)) duplicates.add(key)
+    seen.add(key)
+    entries.push({ key, value, line })
+  })
+  return { entries, duplicates: [...duplicates], errors }
+}
+
+function parseEnv(text) {
+  return parse(text)
+}
+
+function fingerprint(value) {
+  let hash = 0x811c9dc5
+  for (const byte of new TextEncoder().encode(value)) {
+    hash = Math.imul(hash ^ byte, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+function inferType(value) {
+  if (!value) return 'empty'
+  if (/^[a-z][\w+.-]*:\/\/\S+$/i.test(value)) return 'url'
+  if (/^(true|false|yes|no|on|off)$/i.test(value)) return 'boolean'
+  if (/^\d+$/.test(value) && +value >= 1 && +value <= 65535) return 'port'
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return 'number'
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) return 'email'
+  if (/^(?:[a-z]:|\.{1,2}|~)?[\\/]/i.test(value)) return 'path'
+  return 'string'
+}
+
+function status(value) {
+  if (value === undefined) return 'missing'
+  if (!value) return 'empty'
+  return /^(?:change[-_ ]?me|todo|your[-_].*|x{3,}|example)$/i.test(value.trim())
+    ? 'placeholder' : 'present'
+}
+
+function values(parsed) {
+  return new Map(parsed.entries.map(({ key, value }) => [key, value]))
+}
+
+function union(maps) {
+  return [...new Set(maps.flatMap(map => [...map.keys()]))]
+}
+
+function auditEnvSets(sets) {
+  const issues = []
+  const maps = sets.map(({ name, text }) => {
+    const parsed = parseEnv(text)
+    for (const { line, message } of parsed.errors) {
+      issues.push({ severity: 'error', code: 'invalid-key', key: '', set: name,
+        message: message + ' on line ' + line })
+    }
+    for (const key of parsed.duplicates) {
+      issues.push({ severity: 'warn', code: 'duplicate-key', key, set: name,
+        message: 'Repeated key. Last assignment wins.' })
+    }
+    return values(parsed)
+  })
+  const keys = union(maps)
+  const matrix = Object.fromEntries(keys.map(key => {
+    let type
+    const row = sets.map(({ name }, i) => {
+      const value = maps[i].get(key)
+      const state = status(value)
+      function issue(severity, code, message) {
+        issues.push({ severity, code, key, set: name, message })
+      }
+      if (i && maps[0].has(key) && state === 'missing')
+        issue('error', 'missing-key', 'Required by the reference.')
+      if (i && !maps[0].has(key) && state !== 'missing')
+        issue('info', 'extra-key', 'Absent from the reference.')
+      if (state === 'empty') issue('warn', 'empty-value', 'No value assigned.')
+      if (state === 'placeholder') issue('warn', 'placeholder-value', 'Looks like a placeholder.')
+      if (value !== undefined && value !== value.trim())
+        issue('warn', 'whitespace-value', 'Leading or trailing whitespace.')
+      if (state === 'present') {
+        const current = inferType(value)
+        type ??= current
+        if (current !== type) issue('warn', 'type-mismatch', 'Inferred types differ.')
+      }
+      return [name, state]
+    })
+    return [key, Object.fromEntries(row)]
+  }))
+  const count = severity => issues.filter(issue => issue.severity === severity).length
+  return { keys, matrix, issues, summary: { totalKeys: keys.length,
+    errors: count('error'), warnings: count('warn'), infos: count('info') } }
+}
+
+function buildExample(sets) {
+  const comments = []
+  const parsed = sets.map(({ text }, i) => parse(text, i ? null : comments))
+  const maps = parsed.map(values)
+  const lines = []
+  const samples = { url: 'https://example.invalid', port: '8080', boolean: 'false',
+    number: '0', email: 'user@example.invalid', path: '/path/to/file',
+    string: 'changeme', empty: '' }
+  const positions = new Map()
+  for (const { key, line } of parsed[0]?.entries ?? []) {
+    if (!positions.has(key)) positions.set(key, line)
+  }
+  let index = 0
+  function addComments(until) {
+    while (index < comments.length && comments[index].line <= until) {
+      lines.push(comments[index++].text)
+    }
+  }
+  for (const key of union(maps)) {
+    addComments(positions.get(key) ?? Infinity)
+    const candidates = maps.map(map => map.get(key))
+    const value = candidates.find(v => status(v) === 'present')
+    const type = inferType(value)
+    const sample = /^(postgres(ql)?):\/\//i.test(value ?? '') || /^DATABASE_URL$/i.test(key)
+      ? 'postgres://user:password@localhost:5432/dbname'
+      : value === undefined && candidates.some(Boolean) ? 'changeme' : samples[type]
+    lines.push(key + '=' + sample)
+  }
+  addComments(Infinity)
+  return lines.length ? lines.join('\n') + '\n' : ''
+}
+
+function renderReport(audit, sets) {
+  const maps = sets.map(({ text }) => values(parseEnv(text)))
+  const { totalKeys, errors, warnings, infos } = audit.summary
+  const row = cells => '| ' + cells.join(' | ') + ' |'
+  const names = sets.map(({ name }) => name.replace(/[\r\n]/g, ' ').replace(/[^\w .-]/g,
+    char => '&#' + char.charCodeAt(0) + ';'))
+  const lines = ['# EnvLens audit', '',
+    totalKeys + ' keys · ' + errors + ' errors · ' + warnings + ' warnings · ' + infos + ' infos', '',
+    row(['Key', ...names]), row(['---', ...names.map(() => '---')])]
+  for (const key of audit.keys) {
+    lines.push(row(['`' + key + '`', ...sets.map(({ name }, i) => {
+      const value = maps[i].get(key)
+      return audit.matrix[key][name] + (value ? ' `' + fingerprint(value) + '`' : '')
+    })]))
+  }
+  if (audit.issues.length) {
+    lines.push('', '## Issues', '')
+    for (const issue of audit.issues) {
+      lines.push('- ' + issue.severity + ' · ' + issue.code + ' · ' +
+        names[sets.findIndex(set => set.name === issue.set)] + ' · ' +
+        (issue.key ? '`' + issue.key + '` · ' : '') + issue.message)
+    }
+  }
+  return lines.join('\n') + '\n'
+}
+const demo = [{"name": ".env.example", "text": "# Application\nAPP_PORT=8080\nDEBUG=false\nAPI_URL=https://demo.example.invalid\n# Storage\nDATABASE_URL=postgres://demo:demo@localhost:5432/demo\nCACHE_DIR=/tmp/demo\nTOKEN=changeme\n"}, {"name": ".env.staging", "text": "APP_PORT=3030\nDEBUG=true\nAPI_URL=https://stage.example.invalid\nDATABASE_URL=postgres://demo:demo@localhost:5432/stage\nTOKEN=sk-demo-not-real-123\nDEBUG=false\nTRACE=true\n"}, {"name": ".env.production", "text": "APP_PORT=auto\nDEBUG=false\nAPI_URL=https://prod.example.invalid\nDATABASE_URL=\nCACHE_DIR=\" /tmp/demo \"\nTOKEN=xxx\n"}]
+const view = document.querySelector('#view')
+const notice = document.querySelector('#notice')
+const theme = document.querySelector('#theme')
+const system = matchMedia('(prefers-color-scheme: dark)')
+function applyTheme() {
+  document.documentElement.dataset.theme = theme.value === 'Auto'
+    ? system.matches ? 'dark' : 'light' : theme.value.toLowerCase()
+}
+try { theme.value = localStorage.getItem('theme') || 'Auto' } catch {}
+theme.onchange = () => {
+  applyTheme()
+  try { localStorage.setItem('theme', theme.value) } catch {}
+}
+system.onchange = applyTheme
+applyTheme()
+
+const blank = name => ({name, text:''})
+let sets = [blank('.env.example'), blank('.env.production')]
+const tabs = [...document.querySelectorAll('nav button')]
+tabs.forEach(tab => tab.onclick = () => show(tab.textContent))
+function add(parent, tag, text='', className='') {
+  const el = document.createElement(tag)
+  el.className = className
+  el.textContent = text
+  parent.append(el)
+  return el
+}
+function button(parent, label, action, style='') {
+  const el = add(parent,'button',label,style)
+  el.onclick = action
+  return el
+}
+function panel(grid, set, i) {
+  const card = add(grid,'article','','glass')
+  const bar = add(card,'div','','bar')
+  const name = add(bar,'input')
+  name.setAttribute('aria-label','Environment name ' + (i+1))
+  name.value = set.name
+  name.autocomplete = 'off'
+  name.oninput = () => set.name = name.value
+  if (!i) add(bar,'span','Reference','chip')
+  else if (sets.length > 2) button(bar,'Remove',() => {
+    sets.splice(i,1)
+    show()
+  },'plain').setAttribute('aria-label','Remove environment ' + (i+1))
+  const editor = add(card,'div','','editor')
+  const area = add(editor,'textarea')
+  area.setAttribute('aria-label','Paste environment ' + (i+1))
+  area.autocomplete = 'off'
+  area.spellcheck = false
+  area.wrap = 'off'
+  area.value = set.text
+  const preview = add(editor,'pre')
+  const count = add(card,'small')
+  area.onscroll = () => { preview.scrollTop = area.scrollTop }
+  area.oninput = () => {
+    set.text = area.value
+    const parsed = parseEnv(set.text)
+    const lines = set.text.split('\n').map(line => line.trim() ? '•••' : '')
+    for (const {key,value,line} of parsed.entries)
+      lines[line-1] = key + '  ' + (value ? fingerprint(value) : 'empty')
+    preview.textContent = set.text ? lines.join('\n') : 'Paste .env contents here…'
+    count.textContent = values(parsed).size + ' keys' + (parsed.errors.length ? ' · ' + parsed.errors.length + ' invalid lines' : '')
+    area.onscroll()
+  }
+  area.oninput()
+}
+function matrix(audit) {
+  const table = add(add(view,'div','','glass'),'table')
+  const head = add(table,'tr')
+  for (const title of ['Key',...sets.map(s => s.name)]) add(head,'th',title)
+  const maps = sets.map(s => values(parseEnv(s.text)))
+  for (const key of audit.keys) {
+    const row = add(table,'tr')
+    add(row,'th',key)
+    sets.forEach(({name},i) => {
+      const cell = add(row,'td')
+      const state = audit.matrix[key][name]
+      add(cell,'span',state,'chip '+state)
+      const value = maps[i].get(key)
+      if (value) add(cell,'code',fingerprint(value))
+    })
+  }
+  if (!audit.keys.length) add(view,'p','Paste environments in Audit or load the demo to compare keys.')
+}
+function output(file, content) {
+  const card = add(view,'article','','glass')
+  const bar = add(card,'div','','bar')
+  add(bar,'h2',file)
+  const actions = add(bar,'div','','actions')
+  button(actions,'Copy',async () => {
+    try {
+      await navigator.clipboard.writeText(content)
+      notice.textContent = 'Copied ' + file
+    } catch {
+      const range = document.createRange()
+      range.selectNodeContents(pre)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+      notice.textContent = 'Text selected. Use your copy shortcut.'
+    }
+  })
+  button(actions,'Download',() => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([content],{type:'text/plain'}))
+    link.download = file
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href),1000)
+  },'primary')
+  const pre = add(card,'pre',content)
+}
+function show(page='Audit') {
+  notice.textContent = ''
+  if (page !== 'Audit') {
+    const names = sets.map(s => s.name.trim())
+    if (names.includes('') || new Set(names).size !== names.length) {
+      notice.textContent = 'Give each environment a unique, nonempty name.'
+      return
+    }
+  }
+  tabs.forEach(tab => {
+    if (tab.textContent === page) tab.setAttribute('aria-current','page')
+    else tab.removeAttribute('aria-current')
+  })
+  view.replaceChildren()
+  const intro = add(view,'div','','bar intro')
+  const title = add(intro,'div')
+  const heading = add(title,'h1',page === 'Audit' ? 'Compare environments' : page)
+  heading.tabIndex = -1
+  if (page === 'Audit') {
+    add(title,'p','Paste 2–4 .env files. The first sets the reference for every comparison.')
+    button(intro,'Load demo',() => { sets = demo.map(s => ({...s})); show() })
+    const grid = add(view,'div','','grid')
+    sets.forEach((set,i) => panel(grid,set,i))
+    const bottom = add(view,'div','','bar bottom')
+    const actions = add(bottom,'div','','actions')
+    if (sets.length < 4) button(actions,'＋ Add set',() => {
+      sets.push(blank('Set ' + (sets.length+1)))
+      show()
+    })
+    button(actions,'Clear inputs',() => { sets.forEach(s => s.text=''); show() },'plain')
+    button(bottom,'Run audit  →',() => show('Matrix'),'primary')
+    return
+  }
+  const audit = auditEnvSets(sets)
+  const s = audit.summary
+  add(title,'p',s.totalKeys+' keys  ·  '+s.errors+' errors  ·  '+s.warnings+' warnings  ·  '+s.infos+' informational')
+  if (page === 'Matrix') {
+    button(intro,'View issues →',() => show('Issues'),'primary')
+    matrix(audit)
+  } else if (page === 'Issues') {
+    button(intro,'Export →',() => show('Export'),'primary')
+    if (!audit.issues.length) add(view,'p',s.totalKeys ? 'No issues found.' : 'No inputs to compare.')
+    for (const [severity,label] of [['error','Errors'],['warn','Warnings'],['info','Information']]) {
+      const items = audit.issues.filter(item => item.severity === severity)
+      if (!items.length) continue
+      const group = add(view,'section','','glass')
+      add(group,'h2',label+' · '+items.length,'chip '+severity)
+      for (const item of items) {
+        const line = add(group,'div','','issue')
+        add(line,'b',[item.set,item.key,item.code].filter(Boolean).join(' · '))
+        add(line,'p',item.message)
+      }
+    }
+  } else {
+    add(view,'p','Review reference comments before sharing. They are copied into the example.')
+    output('.env.example',buildExample(sets))
+    output('envlens.md',renderReport(audit,sets))
+  }
+}
+show()
+</script>
+</html>
