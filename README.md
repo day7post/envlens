@@ -14,11 +14,9 @@ environment — plus a grouped issue list and a regenerated, synced
 `.env.example`. Values are never displayed, stored, or sent anywhere: you only
 ever see key names, statuses, and short fingerprints.
 
-[中文说明](README.zh-CN.md)
+[Live demo](https://day7post.github.io/envlens/) · [中文说明](README.zh-CN.md) · [CI](https://github.com/day7post/envlens/actions/workflows/ci.yml)
 
-> 📸 **Screenshot placeholder:** a screenshot of the matrix view will live at
-> `docs/screenshot.png`. Until then, open `index.html` and click **Load demo** —
-> it takes five seconds and shows exactly what the screenshot would.
+![EnvLens demonstration matrix using synthetic example data](docs/screenshot.png)
 
 ## The pain
 
@@ -81,10 +79,9 @@ because the secrets never leave your machine.
   - `extra-key` (info) — present somewhere, absent from the reference
 - **Synced `.env.example` export** — union of all keys, type-appropriate
   placeholder values (`DATABASE_URL=postgres://user:password@localhost:5432/dbname`,
-  `TOKEN=changeme`, …), comments preserved from the reference set. Real values
+  `TOKEN=changeme`, …), comments omitted by default (opt in if needed). Assigned values
   are never copied into the export.
-- **Markdown report export** — keys, statuses, and fingerprints only; safe to
-  paste into an issue or PR.
+- **Markdown report export** — keys, statuses, and per-key comparison groups. Matching groups mean equal values without exposing value-derived digests. Review keys and environment names before sharing.
 - **Masked editor** — pasted values are rendered as dots; the preview column
   shows only key names and fingerprints.
 - **2–4 environments**, first set is the reference; add/remove sets freely.
@@ -118,7 +115,7 @@ flowchart LR
     A --> R
     A -.-> F
     B --> OUT1["synced .env.example<br/>(placeholders only)"]
-    R --> OUT2["Markdown report<br/>(fingerprints only)"]
+    R --> OUT2["Markdown report<br/>(comparison groups)"]
 ```
 
 The web page embeds the same core logic as `src/core.mjs` (a test verifies
@@ -159,8 +156,8 @@ node --test
 EnvLens is built so that using it never requires trusting it:
 
 - **Values are never displayed.** The editor masks input as dots; the matrix
-  and reports show only key names, statuses, and 8-hex-digit fingerprints
-  (FNV-1a hash prefixes) so you can compare equality without exposure.
+  shows key names, statuses and local 8-hex-digit fingerprints (FNV-1a).
+  Reports use per-key comparison groups instead of fingerprints.
 - **Values are never stored.** The only thing persisted in `localStorage` is
   your theme choice. Pasted text lives in memory for the tab session only.
 - **Values are never sent.** `index.html` has zero external references — no
@@ -169,12 +166,14 @@ EnvLens is built so that using it never requires trusting it:
   it wanted to. Open it offline; audit your air-gapped production file.
 - **Exports contain no real values.** The generated `.env.example` uses
   generic placeholders derived from inferred types; the Markdown report uses
-  fingerprints. One caveat: comments from the reference set are copied into
-  the generated example, so glance at them before sharing.
+  per-key equality groups. Comments are omitted by default because they may
+  contain secrets. Opt in explicitly in the Export tab or with
+  `example --include-comments`, and review the result.
 - **Fingerprints are for comparison, not secrecy.** FNV-1a is fast and
   non-cryptographic; a short or guessable value could in principle be
-  brute-forced from its fingerprint. Treat reports as internal documents,
-  not public posts.
+  brute-forced from its fingerprint. Local screenshots of fingerprints can leak information. Do not share them;
+  the report omits fingerprints, but key names and environment labels may
+  still be sensitive. Review all exports before sharing.
 
 ## Project layout
 
@@ -192,7 +191,7 @@ examples/             fictional demo env files with planted drift
 - [ ] GitHub Action wrapper: fail PRs that drift from `.env.example`
 - [ ] More placeholder patterns and per-key ignore rules (`.envlensignore`)
 - [ ] Audit `docker-compose.yml` / Kubernetes `env:` blocks alongside `.env`
-- [ ] Screenshot + hosted demo page
+- [x] Screenshot + hosted demo page
 - [ ] UI localization
 
 Ideas and issues welcome — especially new drift patterns you've been bitten by.

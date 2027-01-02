@@ -121,9 +121,9 @@ export function auditEnvSets(sets) {
     errors: count('error'), warnings: count('warn'), infos: count('info') } }
 }
 
-export function buildExample(sets) {
+export function buildExample(sets, { includeComments = false } = {}) {
   const comments = []
-  const parsed = sets.map(({ text }, i) => parse(text, i ? null : comments))
+  const parsed = sets.map(({ text }, i) => parse(text, i || !includeComments ? null : comments))
   const maps = parsed.map(values)
   const lines = []
   const samples = { url: 'https://example.invalid', port: '8080', boolean: 'false',
@@ -163,9 +163,11 @@ export function renderReport(audit, sets) {
     totalKeys + ' keys · ' + errors + ' errors · ' + warnings + ' warnings · ' + infos + ' infos', '',
     row(['Key', ...names]), row(['---', ...names.map(() => '---')])]
   for (const key of audit.keys) {
+    const groups = new Map()
     lines.push(row(['`' + key + '`', ...sets.map(({ name }, i) => {
       const value = maps[i].get(key)
-      return audit.matrix[key][name] + (value ? ' `' + fingerprint(value) + '`' : '')
+      if (value && !groups.has(value)) groups.set(value, groups.size + 1)
+      return audit.matrix[key][name] + (value ? ' [group ' + groups.get(value) + ']' : '')
     })]))
   }
   if (audit.issues.length) {

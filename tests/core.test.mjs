@@ -51,16 +51,17 @@ test('prototype names and placeholder variants', () => {
     assert.equal(matrix.constructor.__proto__,'placeholder')
   }
 })
-test('example keeps reference comments and generic assignments only', () => {
-  const example = buildExample(sets)
+test('example can explicitly retain reference comments and generic assignments', () => {
+  const example = buildExample(sets, { includeComments: true })
   assert.match(example,/# Service\n# endpoint\nHOST=https:\/\/example.invalid/)
   assert.match(example,/EXTRA=changeme/)
   assert.doesNotMatch(example,/fiction|opaque|hidden42|padded|TODO|xxx/)
   assert.equal(parseEnv(example).entries.length,5)
 })
-test('reports contain only fingerprints for nonempty values', () => {
+test('reports show comparison groups, not value-derived fingerprints', () => {
   const report = renderReport(auditEnvSets(sets),sets)
-  assert.ok(report.includes(fingerprint('opaque88')))
+  assert.ok(report.includes('[group 2]'))
+  assert.ok(!report.includes(fingerprint('opaque88')))
   assert.doesNotMatch(report,/fiction|opaque|hidden42|padded|TODO|xxx|# Service/)
 })
 test('offline page embeds the current core', () => {
@@ -82,4 +83,18 @@ test('CLI status codes and output', () => {
   assert.equal(run('audit',ref,ref).status,0)
   assert.equal(run('audit',ref,'examples/.env.staging').status,1)
   assert.match(run('example',ref).stdout,/DATABASE_URL=postgres:\/\/user:password@localhost/)
+})
+
+test('default example strips comments that may embed credentials', () => {
+  const data = [{name:'ref',text:'# private-token=SENSITIVE-123\nTOKEN=realvalue # backup-secret=HIDDEN'}]
+  assert.equal(buildExample(data), 'TOKEN=changeme\n')
+  assert.match(buildExample(data, {includeComments:true}), /SENSITIVE-123/)
+  assert.match(buildExample(data, {includeComments:true}), /backup-secret=HIDDEN/)
+})
+test('comparison groups reveal equality within a key without deriving a reversible fingerprint', () => {
+  const data = [{name:'a',text:'PORT=8080\nOTHER=8080'},{name:'b',text:'PORT=9090\nOTHER=8080'},{name:'c',text:'PORT=8080'}]
+  const report = renderReport(auditEnvSets(data),data)
+  assert.match(report, /`PORT` \| present \[group 1\] \| present \[group 2\] \| present \[group 1\]/)
+  assert.match(report, /`OTHER` \| present \[group 1\] \| present \[group 1\] \| missing/)
+  assert.doesNotMatch(report, /8080|9090/)
 })

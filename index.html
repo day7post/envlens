@@ -183,9 +183,9 @@ function auditEnvSets(sets) {
     errors: count('error'), warnings: count('warn'), infos: count('info') } }
 }
 
-function buildExample(sets) {
+function buildExample(sets, { includeComments = false } = {}) {
   const comments = []
-  const parsed = sets.map(({ text }, i) => parse(text, i ? null : comments))
+  const parsed = sets.map(({ text }, i) => parse(text, i || !includeComments ? null : comments))
   const maps = parsed.map(values)
   const lines = []
   const samples = { url: 'https://example.invalid', port: '8080', boolean: 'false',
@@ -225,9 +225,11 @@ function renderReport(audit, sets) {
     totalKeys + ' keys · ' + errors + ' errors · ' + warnings + ' warnings · ' + infos + ' infos', '',
     row(['Key', ...names]), row(['---', ...names.map(() => '---')])]
   for (const key of audit.keys) {
+    const groups = new Map()
     lines.push(row(['`' + key + '`', ...sets.map(({ name }, i) => {
       const value = maps[i].get(key)
-      return audit.matrix[key][name] + (value ? ' `' + fingerprint(value) + '`' : '')
+      if (value && !groups.has(value)) groups.set(value, groups.size + 1)
+      return audit.matrix[key][name] + (value ? ' [group ' + groups.get(value) + ']' : '')
     })]))
   }
   if (audit.issues.length) {
@@ -351,6 +353,7 @@ function output(file, content) {
     setTimeout(() => URL.revokeObjectURL(link.href),1000)
   },'primary')
   const pre = add(card,'pre',content)
+  return card
 }
 function show(page='Audit') {
   notice.textContent = ''
@@ -406,8 +409,20 @@ function show(page='Audit') {
       }
     }
   } else {
-    add(view,'p','Review reference comments before sharing. They are copied into the example.')
+    add(view,'p','Exports use generic placeholders and comparison-group labels. Review key names and environment names before sharing.')
     output('.env.example',buildExample(sets))
+    const note = add(view,'label','')
+    const keep = add(note,'input')
+    keep.type = 'checkbox'
+    keep.style.width = 'auto'
+    note.append(document.createTextNode(' Include reference comments (may contain secrets)'))
+    keep.onchange = () => {
+      const content = buildExample(sets, { includeComments: keep.checked })
+      const current = view.querySelector('article')
+      current.remove()
+      const newCard = output('.env.example',content)
+      view.insertBefore(newCard,note)
+    }
     output('envlens.md',renderReport(audit,sets))
   }
 }

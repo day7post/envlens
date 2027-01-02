@@ -6,13 +6,15 @@ import { auditEnvSets, buildExample, renderReport } from '../src/core.mjs'
 
 const usage = `Usage:
   node tools/envlens.mjs audit file1 file2 [...]
-  node tools/envlens.mjs example file1 [...]
+  node tools/envlens.mjs example [--include-comments] file1 [...]
   node tools/envlens.mjs --help`
 export function main([command, ...files], out = text => process.stdout.write(text), err = console.error) {
   if (command === '--help' && !files.length) {
     out(usage + '\n')
     return 0
   }
+  const includeComments = command === 'example' && files[0] === '--include-comments'
+  if (includeComments) files.shift()
   if (files.some(file => file.startsWith('-')) ||
       !(command === 'audit' && files.length >= 2 || command === 'example' && files.length)) {
     err(usage)
@@ -27,7 +29,7 @@ export function main([command, ...files], out = text => process.stdout.write(tex
       names.add(name)
       return { name, text: readFileSync(file, 'utf8') }
     })
-    if (command === 'example') out(buildExample(sets))
+    if (command === 'example') out(buildExample(sets, { includeComments }))
     else {
       const audit = auditEnvSets(sets)
       out(renderReport(audit, sets))

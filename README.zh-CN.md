@@ -1,5 +1,7 @@
 # EnvLens
 
+[在线演示](https://day7post.github.io/envlens/) · [CI](https://github.com/day7post/envlens/actions/workflows/ci.yml)
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Node >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)
@@ -16,8 +18,7 @@ EnvLens 是一个本地优先的 `.env` 漂移审计工具。粘贴 2–4 份环
 
 [English README](README.md)
 
-> 📸 **截图占位说明：** 矩阵视图的截图将放在 `docs/screenshot.png`。在此之前，
-> 打开 `index.html` 点 **Load demo**，五秒就能看到截图想展示的全部内容。
+![虚构示例数据的漂移矩阵](docs/screenshot.png)
 
 ## 痛点
 
@@ -68,8 +69,8 @@ EnvLens 反其道而行：**只审计、纯本地、永不显示值。** 一个�
   - `extra-key`（提示）—— 某处存在、参考集里没有
 - **同步 `.env.example` 导出** —— 所有键的并集、按类型生成的占位值
   （`DATABASE_URL=postgres://user:password@localhost:5432/dbname`、
-  `TOKEN=changeme` 等），保留参考集的注释。真实值永远不会被复制进导出文件。
-- **Markdown 报告导出** —— 只有键、状态和指纹，可以放心粘进 issue 或 PR。
+  `TOKEN=changeme` 等），默认省略参考集注释，按需明确勾选保留。赋值内容不会复制到生成文件。
+- **Markdown 报告导出** —— 只有键、状态与按键比较分组。相同组代表相同值；不导出可被反推的值指纹。分享前仍需检查键名与环境名。
 - **遮蔽编辑器** —— 粘贴的值显示为圆点；预览列只显示键名和指纹。
 - **2–4 个环境**，第一个是参考集；可自由增删。
 - **Load demo** —— 虚构的 example/staging/production 文件，预埋了各种漂移
@@ -100,7 +101,7 @@ flowchart LR
     A --> R
     A -.-> F
     B --> OUT1["同步的 .env.example<br/>（只有占位符）"]
-    R --> OUT2["Markdown 报告<br/>（只有指纹）"]
+    R --> OUT2["Markdown 报告<br/>（比较分组）"]
 ```
 
 网页内嵌了与 `src/core.mjs` 相同的核心逻辑（有测试保证两者同步），
@@ -139,18 +140,17 @@ node --test
 
 EnvLens 的设计目标是：用它不需要信任它。
 
-- **值永不显示。** 编辑器把输入遮蔽为圆点；矩阵和报告只显示键名、状态和
-  8 位十六进制指纹（FNV-1a 哈希前缀），不暴露值也能比较是否相同。
+- **值永不显示。** 编辑器把输入遮蔽为圆点；本地矩阵只显示键名、状态和
+  8 位十六进制指纹（FNV-1a 哈希前缀），不暴露值也能比较是否相同。导出报告改用分组标记。
 - **值永不存储。** `localStorage` 里只存你的主题选择。粘贴的文本只活在当前
   标签页的内存里。
 - **值永不发送。** `index.html` 零外部引用——没有脚本、字体、图片或统计——
   并带 `default-src 'none'` 的 Content-Security-Policy，页面想联网也联不了。
   可以断网打开，审计你那份与世隔绝的生产文件。
 - **导出不含真实值。** 生成的 `.env.example` 用按类型推断的通用占位符；
-  Markdown 报告用指纹。唯一注意：参考集的注释会被复制进生成的 example，
-  分享前扫一眼注释。
+  Markdown 报告用按键比较分组。默认省略参考集注释，因为注释也可能含密钥；在导出界面或命令行 `example --include-comments` 中显式选择保留，分享前检查。
 - **指纹是用来比较的，不是用来保密的。** FNV-1a 快但非密码学哈希；短的或
-  可猜的值理论上能从指纹反推。把报告当内部文档，不要公开发布。
+  可猜的值理论上能从指纹反推。不要分享含本地指纹的截图。报告不含指纹，但键名和环境名仍可能敏感，分享前请检查。
 
 ## 项目结构
 
@@ -168,7 +168,7 @@ examples/             预埋漂移的虚构演示 env 文件
 - [ ] GitHub Action 封装：与 `.env.example` 漂移的 PR 直接失败
 - [ ] 更多占位符模式与按键忽略规则（`.envlensignore`）
 - [ ] 同时审计 `docker-compose.yml` / Kubernetes `env:` 块
-- [ ] 截图 + 在线演示页
+- [x] 截图 + 在线演示页
 - [ ] 界面多语言
 
 欢迎提想法和 issue——尤其是你被咬过的新的漂移模式。
